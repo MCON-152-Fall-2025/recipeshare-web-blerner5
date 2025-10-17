@@ -15,9 +15,17 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+
 import java.util.ArrayList;
 import java.util.List;
+import static org.junit.jupiter.api.Assertions.*;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -66,97 +74,147 @@ class RecipeControllerTest {
                 "'Pancakes','Fluffy pancakes','1 cup flour;2 eggs;1 cup milk','Cook on skillet until golden'"
         })
         void parameterizedAddRecipeTest(String title, String description, String ingredients, String instructions) throws Exception {
-            throw new UnsupportedOperationException("parameterizedAddRecipeTest");
+            ObjectNode json = mapper.createObjectNode();
+            json.put("title", title);
+            json.put("description", description);
+            json.put("ingredients", ingredients);
+            json.put("instructions", instructions);
+
+            String jsonString = mapper.writeValueAsString(json);
+
+            mockMvc.perform(post("/api/recipes")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(jsonString))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.title").value(title))
+                    .andExpect(jsonPath("$.description").value(description))
+                    .andExpect(jsonPath("$.ingredients").value(ingredients))
+                    .andExpect(jsonPath("$.instructions").value(instructions))
+                    .andExpect(jsonPath("$.id").isNumber());
         }
-    }
 
-    // Internal class for delete and get tests
-    @Nested
-    class DeleteAndGetTests {
-        private List<Integer> recipeIds;
+        // Internal class for delete and get tests
+        @Nested
+        class DeleteAndGetTests {
+            private List<Integer> recipeIds;
 
-        @BeforeEach
-        void createRecipes() throws Exception {
-            recipeIds = new ArrayList<>();
-            String[] recipes = {
-                    "{\"title\":\"Pie\",\"description\":\"Apple pie\",\"ingredients\":\"Apples, Flour, Sugar\",\"instructions\":\"Mix and bake\"}",
-                    "{\"title\":\"Soup\",\"description\":\"Tomato soup\",\"ingredients\":\"Tomatoes, Water, Salt\",\"instructions\":\"Boil and blend\"}"
-            };
-            for (String json : recipes) {
-                String response = mockMvc.perform(post("/api/recipes")
+            @BeforeEach
+            void createRecipes() throws Exception {
+                recipeIds = new ArrayList<>();
+                String[] recipes = {
+                        "{\"title\":\"Pie\",\"description\":\"Apple pie\",\"ingredients\":\"Apples, Flour, Sugar\",\"instructions\":\"Mix and bake\"}",
+                        "{\"title\":\"Soup\",\"description\":\"Tomato soup\",\"ingredients\":\"Tomatoes, Water, Salt\",\"instructions\":\"Boil and blend\"}"
+                };
+                for (String json : recipes) {
+                    String response = mockMvc.perform(post("/api/recipes")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(json))
+                            .andExpect(status().isOk())
+                            .andReturn().getResponse().getContentAsString();
+                    int id = mapper.readTree(response).get("id").asInt();
+                    recipeIds.add(id);
+                }
+            }
+
+            @Test
+            void testGetAllRecipes() throws Exception {
+                mockMvc.perform(get("/api/recipes"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$[0].title").value("Pie"))
+                        .andExpect(jsonPath("$[1].title").value("Soup"));
+            }
+
+            @Test
+            void testGetRecipe() throws Exception {
+                int id = recipeIds.get(0);
+                mockMvc.perform(get("/api/recipes/" + id))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.title").value("Pie"));
+            }
+
+            @Test
+            void testDeleteRecipe() {
+                RecipeController controller = new RecipeController();
+
+                Recipe recipe = new Recipe();
+                recipe.setTitle("Toast");
+                recipe.setIngredients("Bread, Butter");
+
+                Recipe added = controller.addRecipe(recipe);
+                long recipeId = added.getId();
+
+                boolean deleted = controller.deleteRecipe(recipeId);
+
+                assertTrue(deleted);
+                assertNull(controller.getRecipeById(recipeId));
+            }
+
+            @Test
+            void testPutRecipe() throws Exception {
+                int id = recipeIds.get(0);
+                ObjectNode updated = mapper.createObjectNode();
+                updated.put("title", "Updated Pie");
+                updated.put("description", "Updated apple pie");
+                updated.put("ingredients", "Apples, Cinnamon");
+                updated.put("instructions", "Bake with love");
+
+                String json = mapper.writeValueAsString(updated);
+                mockMvc.perform(put("/api/recipes/" + id)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(json))
                         .andExpect(status().isOk())
-                        .andReturn().getResponse().getContentAsString();
-                int id = mapper.readTree(response).get("id").asInt();
-                recipeIds.add(id);
+                        .andExpect(jsonPath("$.title").value("Updated Pie"))
+                        .andExpect(jsonPath("$.description").value("Updated apple pie"));
             }
-        }
 
-        @Test
-        void testGetAllRecipes() throws Exception {
-            mockMvc.perform(get("/api/recipes"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$[0].title").value("Pie"))
-                    .andExpect(jsonPath("$[1].title").value("Soup"));
-        }
+            @Nested
+            class NonExistingRecipeTests {
 
-        @Test
-        void testGetRecipe() throws Exception {
-            int id = recipeIds.get(0);
-            mockMvc.perform(get("/api/recipes/" + id))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.title").value("Pie"));
-        }
+                @Test
+                void testGetNonExistingRecipe() throws Exception {
+                    mockMvc.perform(get("/api/recipes/9999"))
+                            .andExpect(status().isOk())
+                            .andExpect(jsonPath("$").doesNotExist());
+                }
 
-        @Test
-        void testDeleteRecipe() {
-            throw new UnsupportedOperationException("testDeleteRecipe not implemented");
-        }
+                @Test
+                void testPutNonExistingRecipe() throws Exception {
+                    ObjectNode updated = mapper.createObjectNode();
+                    updated.put("title", "Ghost Dish");
+                    updated.put("description", "Doesn't exist");
+                    updated.put("ingredients", "None");
+                    updated.put("instructions", "N/A");
 
-        @Test
-        void testPutRecipe() {
-            throw new UnsupportedOperationException("testPutRecipe not implemented");
-        }
+                    String json = mapper.writeValueAsString(updated);
+                    mockMvc.perform(put("/api/recipes/9999")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(json))
+                            .andExpect(status().isOk())
+                            .andExpect(jsonPath("$").doesNotExist());
+                }
 
-        @Test
-        void testPatchRecipe() {
-            throw new UnsupportedOperationException("testPatchRecipe not implemented");
-        }
-    }
+                @Test
+                void testPatchNonExistingRecipe() throws Exception {
+                    ObjectNode patch = mapper.createObjectNode();
+                    patch.put("description", "Invisible update");
 
-    @Nested
-    class NonExistingRecipeTests {
+                    String json = mapper.writeValueAsString(patch);
+                    mockMvc.perform(patch("/api/recipes/9999")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(json))
+                            .andExpect(status().isOk())
+                            .andExpect(jsonPath("$").doesNotExist());
+                }
 
-        @Test
-        void testGetNonExistingRecipe() throws Exception {
-            // Skeleton: Try to get a recipe with a non-existing ID
-            // Example: mockMvc.perform(get("/api/recipes/9999"))...
-            throw new UnsupportedOperationException("testGetNonExistingRecipe not implemented");
-        }
+                @Test
+                void testDeleteNonExistingRecipe() throws Exception {
+                    mockMvc.perform(delete("/api/recipes/9999"))
+                            .andExpect(status().isOk())
+                            .andExpect(jsonPath("$").value(false));
+                }
+            }
 
-        @Test
-        void testPutNonExistingRecipe() throws Exception {
-            // Skeleton: Try to update a recipe with a non-existing ID
-            // Example: mockMvc.perform(put("/api/recipes/9999"))...
-            throw new UnsupportedOperationException("testPutNonExistingRecipe not implemented");
-        }
 
-        @Test
-        void testPatchNonExistingRecipe() throws Exception {
-            // Skeleton: Try to patch a recipe with a non-existing ID
-            // Example: mockMvc.perform(patch("/api/recipes/9999"))...
-            throw new UnsupportedOperationException("testPatchNonExistingRecipe not implemented");
-        }
-
-        @Test
-        void testDeleteNonExistingRecipe() throws Exception {
-            // Skeleton: Try to delete a recipe with a non-existing ID
-            // Example: mockMvc.perform(delete("/api/recipes/9999"))...
-            throw new UnsupportedOperationException("testDeleteNonExistingRecipe not implemented");
         }
     }
-
-
-
 }
