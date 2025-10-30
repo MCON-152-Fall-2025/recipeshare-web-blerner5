@@ -13,6 +13,7 @@ import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import com.mcon152.recipeshare.service.RecipeServiceImpl;
 
 /**
  * Assignment: Implement all TODOs using Mockito features covered in class:
@@ -121,9 +122,12 @@ class RecipeServiceTest {
         @Test
         @DisplayName("propagates repository failure (thenThrow)")
         void propagatesRepositoryFailure() {
-            // TODO:
-            // when(recipeRepository.save(any())).thenThrow(new IllegalStateException("DB down"))
-            // assertThrows on recipeService.addRecipe(...)
+            when (recipeRepository.save(any(Recipe.class)))
+                    .thenThrow(new IllegalStateException("DB down"));
+                assertThrows(IllegalStateException.class, () -> {
+                    recipeService.addRecipe(new Recipe());
+            });
+        }
 
         }
     }
@@ -137,6 +141,15 @@ class RecipeServiceTest {
         @Test
         @DisplayName("returns list from repository")
         void returnsList() {
+            List <Recipe> expected = List.of(savedRecipe(1));
+            when(recipeRepository.findAll()).thenReturn(expected);
+
+            List <Recipe> actual = recipeService.getAllRecipes();
+
+            assertEquals(expected, actual);
+            assertEquals(1,  actual.size());
+            assertEquals(savedRecipe(1), actual.get(0));
+            verify(recipeRepository).findAll();
             // TODO:
             // when(recipeRepository.findAll()).thenReturn(List.of(...))
             // assert same size/content; verify(findAll)
@@ -153,6 +166,13 @@ class RecipeServiceTest {
         @Test
         @DisplayName("returns Optional.present when found")
         void present() {
+            when(recipeRepository.findById(1L)).thenReturn(Optional.of(savedRecipe(1L)));
+
+            Optional <Recipe> result = recipeService.getRecipeById(1L);
+
+            assertTrue(result.isPresent());
+            assertEquals(savedRecipe(1L), result.get());
+            verify(recipeRepository).findById(1L);
             // TODO: stub findById(1L)->Optional.of(savedRecipe(1L)), assert present
 
         }
@@ -160,6 +180,11 @@ class RecipeServiceTest {
         @Test
         @DisplayName("returns Optional.empty when missing")
         void empty() {
+            when(recipeRepository.findById(1L)).thenReturn(Optional.empty());
+
+            Optional <Recipe> result = recipeService.getRecipeById(1L);
+            assertTrue(result.isEmpty());
+            verify(recipeRepository).findById(1L);
             // TODO: stub Optional.empty, assert empty
 
         }
@@ -167,36 +192,48 @@ class RecipeServiceTest {
 
     // ------------------ deleteRecipe ------------------
 
-    @Nested
-    @DisplayName("deleteRecipe(long)")
-    class DeleteRecipe {
+@Nested
+@DisplayName("deleteRecipe(long)")
+class DeleteRecipe {
 
-        @Test
-        @DisplayName("returns true when entity existed")
-        void returnsTrue_whenExists() {
-            // TODO:
-            // when(recipeRepository.existsById(id)).thenReturn(true)
-            // doNothing().when(recipeRepository).deleteById(id)
-            // assert true; verify order: existsById -> deleteById
+    @Test
+    @DisplayName("returns true when entity existed")
+    void returnsTrue_whenExists() {
+        long id = 1L;
+        when(recipeRepository.existsById(id)).thenReturn(true);
+        doNothing().when(recipeRepository).deleteById(id);
 
-        }
+        boolean result = recipeService.deleteRecipe(id);
+        assertTrue(result);
 
-        @Test
-        @DisplayName("returns false when missing (never deletes)")
-        void returnsFalse_whenMissing() {
-            // TODO: existsById -> false; assert false; verify deleteById never called
-
-        }
-
-        @Test
-        @DisplayName("propagates delete error (doThrow)")
-        void propagatesDeleteError() {
-            // TODO: existsById -> true; doThrow(...) on deleteById; assertThrows
-
-        }
+        InOrder inOrder = inOrder(recipeRepository);
+        inOrder.verify(recipeRepository).existsById(id);
+        inOrder.verify(recipeRepository).deleteById(id);
     }
 
-    // ------------------ updateRecipe ------------------
+    @Test
+    @DisplayName("returns false when missing (never deletes)")
+    void returnsFalse_whenMissing() {
+        long id = 1L;
+        when(recipeRepository.existsById(id)).thenReturn(false);
+
+        boolean result = recipeService.deleteRecipe(id);
+        assertFalse(result);
+
+        verify(recipeRepository).existsById(id);
+        verify(recipeRepository, never()).deleteById(anyLong());
+    }
+
+    @Test
+    @DisplayName("propagates delete error (doThrow)")
+    void propagatesDeleteError() {
+        long id = 1L;
+        when(recipeRepository.existsById(id)).thenReturn(true);
+        doThrow(new RuntimeException("Delete Failed")).when(recipeRepository).deleteById(id);
+
+        assertThrows(RuntimeException.class, () -> recipeService.deleteRecipe(id));
+    }
+}----------------- updateRecipe ------------------
 
     @Nested
     @DisplayName("updateRecipe(long, Recipe)")
@@ -205,6 +242,20 @@ class RecipeServiceTest {
         @Test
         @DisplayName("returns updated entity when exists")
         void returnsUpdated_whenExists() {
+            long id = 1L;
+            Recipe update = new Recipe(null, "Updated Title", "Updated Desc", "new Ingredients", "new steps", 4);
+            Recipe updatedSaved = new Recipe(id, update.getTitle(), update.getDescription(), update.getIngredients(), update.getInstructions(), update.getServings());
+
+            when(recipeRepository.findById(id)).thenReturn(Optional.empty());
+            when(recipeRepository.save(any())).thenReturn(updatedSaved);
+
+            Optional <Recipe> result = recipeService.updateRecipe(id, update);
+
+            assertTrue(result.isPresent());
+            assertEquals(updatedSaved, result.get());
+            verify(recipeRepository).findById(id);
+            verify(recipeRepository).save(any());
+
             // TODO:
             // findById -> present(existing)
             // save(...) -> updatedSaved
@@ -215,6 +266,14 @@ class RecipeServiceTest {
         @Test
         @DisplayName("returns empty when entity missing")
         void returnsEmpty_whenMissing() {
+            long id = 1L;
+            when(recipeRepository.findById(id)).thenReturn(optional.empty());
+
+            Optional <Recipe> result = recipeService.updateRecipe(id, newRecipeNoId());
+
+            assertTrue(result.isEmpty());
+            verify(recipeRepository).findById(id);
+            verify(recipeRepository, never()).save(any());
             // TODO: findById -> empty; assert Optional.empty; verify save never called
 
         }
@@ -229,6 +288,18 @@ class RecipeServiceTest {
         @Test
         @DisplayName("applies only non-null fields (argThat)")
         void appliesNonNullFields_only() {
+            long id = 1L;
+            Recipe exisitng = savedRecipe(id);
+            Recipe partialUpdate = new Recipe(null, "New Title", null, null, null, null);
+
+            when(recipeRepository.findById(id)).thenReturn(Optional.of(exisitng));
+            when(recipeRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            Optional<Recipe> result = recipeService.patchRecipe(id, partialUpdate);
+
+            assertTrue(result.isPresent());
+            verify(recipeRepository).save(argThat(r -> r.getTitle().equals("New Title") && r.getDescription().equals(existing.getDescription())));
+
             // TODO:
             // findById -> present(existing)
             // provide partial with only title set
@@ -239,6 +310,14 @@ class RecipeServiceTest {
         @Test
         @DisplayName("returns empty when entity missing")
         void returnsEmpty_whenMissing() {
+            long id = 1L;
+            when(recipeRepository.findById(id)).thenReturn(Optional.empty());
+
+            Optional <Recipe> result = recipeService.patchRecipe(id, new Recipe());
+
+            assertTrue(result.isEmpty());
+            verify(recipeRepository).findById(id);
+            verify(recipeRepository, never()).save(any());
             // TODO: findById -> empty; assert Optional.empty; verify save never called
 
          }
@@ -253,8 +332,20 @@ class RecipeServiceTest {
         @Test
         @DisplayName("consecutive stubs on existsById (true, false)")
         void consecutiveStubs_existsById() {
+            long id = 1L;
+            when(recipeRepository.existsById(id)).thenReturn(true, false);
+
+            boolean  first = recipeService.deleteRecipe(id);
+            boolean second = recipeService.deleteRecipe(id);
+
+            assertTrue(first);
+            assertFalse(second);
+
+            verify(recipeRepository, times(2)).existsById(id);
+            verify(recipeRepository, times(1)).deleteById(id);
+            verifyNoMoreInteractions(recipeRepository);
             // TODO: when(existsById(1L)).thenReturn(true, false); verify two calls and no more
 
          }
     }
-}
+
